@@ -1,0 +1,6 @@
+{
+  "name": "TagihLapang",
+  "description": "Dashboard daftar dan pengingat penagihan tim Collection lapangan berbasis spreadsheet Google Sheets dengan akun terpisah untuk tim Collection dan atasan.",
+  "requestFramePermissions": ["camera", "geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

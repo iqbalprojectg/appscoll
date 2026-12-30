@@ -1,0 +1,490 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'iqbalgoreca@gmail.com';
+    }
+
+    function isOptString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isReqString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // --- Workspace Role Lookups ---
+    function workspaceDoc(workspaceId) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId));
+    }
+
+    function memberDoc(workspaceId, uid) {
+      return get(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(uid));
+    }
+
+    function isWorkspaceOwner(workspaceId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)) &&
+        workspaceDoc(workspaceId).data.ownerId == request.auth.uid;
+    }
+
+    function isWorkspaceMember(workspaceId) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/workspaces/$(workspaceId)/members/$(request.auth.uid)) &&
+        memberDoc(workspaceId, request.auth.uid).data.active == true;
+    }
+
+    function isWorkspaceSupervisor(workspaceId) {
+      return isWorkspaceOwner(workspaceId) ||
+        (isWorkspaceMember(workspaceId) &&
+          memberDoc(workspaceId, request.auth.uid).data.role == 'atasan');
+    }
+
+    function hasValidPendingInvite(workspaceId, inviteId, expectedRole) {
+      return isVerified() &&
+        isValidId(inviteId) &&
+        exists(/databases/$(database)/documents/invitations/$(inviteId)) &&
+        get(/databases/$(database)/documents/invitations/$(inviteId)).data.workspaceId == workspaceId &&
+        get(/databases/$(database)/documents/invitations/$(inviteId)).data.email == request.auth.token.email &&
+        get(/databases/$(database)/documents/invitations/$(inviteId)).data.role == expectedRole &&
+        get(/databases/$(database)/documents/invitations/$(inviteId)).data.status == 'pending';
+    }
+
+    // --- Entity Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'activeWorkspaceId', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        isReqString(data.email, 3, 160) &&
+        isReqString(data.displayName, 1, 120) &&
+        isOptString(data.activeWorkspaceId, 128) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspace(data) {
+      return data.keys().hasAll([
+          'name', 'ownerId', 'ownerEmail',
+          'spreadsheetId', 'spreadsheetTitle', 'sheetName', 'spreadsheetUrl', 'lastSyncedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'ownerId', 'ownerEmail',
+          'spreadsheetId', 'spreadsheetTitle', 'sheetName', 'spreadsheetUrl', 'lastSyncedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isReqString(data.name, 2, 120) &&
+        isValidId(data.ownerId) &&
+        isReqString(data.ownerEmail, 3, 160) &&
+        isOptString(data.spreadsheetId, 160) &&
+        isOptString(data.spreadsheetTitle, 200) &&
+        isOptString(data.sheetName, 120) &&
+        isOptString(data.spreadsheetUrl, 400) &&
+        isOptString(data.lastSyncedAt, 64) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMember(data, memberId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'displayName', 'role', 'area', 'phone', 'inviteId',
+          'active', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'email', 'displayName', 'role', 'area', 'phone', 'inviteId',
+          'active', 'addedByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.uid is string && data.uid == memberId && isValidId(data.uid) &&
+        isReqString(data.email, 3, 160) &&
+        isReqString(data.displayName, 1, 120) &&
+        data.role in ['atasan', 'collection'] &&
+        isOptString(data.area, 80) &&
+        isOptString(data.phone, 40) &&
+        isOptString(data.inviteId, 128) &&
+        data.active is bool &&
+        isValidId(data.addedByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return data.keys().hasAll([
+          'workspaceId', 'workspaceName', 'email', 'displayName',
+          'role', 'area', 'phone', 'status',
+          'invitedByUid', 'invitedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'workspaceName', 'email', 'displayName',
+          'role', 'area', 'phone', 'status',
+          'invitedByUid', 'invitedByEmail', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.workspaceId) &&
+        isReqString(data.workspaceName, 2, 120) &&
+        isReqString(data.email, 3, 160) &&
+        isReqString(data.displayName, 1, 120) &&
+        data.role in ['atasan', 'collection'] &&
+        isOptString(data.area, 80) &&
+        isOptString(data.phone, 40) &&
+        data.status in ['pending', 'accepted', 'revoked'] &&
+        isValidId(data.invitedByUid) &&
+        isReqString(data.invitedByEmail, 3, 160) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBill(data, workspaceId) {
+      return data.keys().hasAll([
+          'workspaceId', 'invoiceNo', 'customerName', 'customerPhone', 'address', 'area',
+          'amountDue', 'amountPaid', 'dueDate', 'status',
+          'assignedToEmail', 'assignedToName', 'assignedToUid',
+          'reminderDate', 'reminderTime', 'reminderNote',
+          'lastVisitNote', 'lastVisitAt',
+          'sheetRowIndex', 'source', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'invoiceNo', 'customerName', 'customerPhone', 'address', 'area',
+          'amountDue', 'amountPaid', 'dueDate', 'status',
+          'assignedToEmail', 'assignedToName', 'assignedToUid',
+          'reminderDate', 'reminderTime', 'reminderNote',
+          'lastVisitNote', 'lastVisitAt',
+          'rowNumber', 'salesName', 'merchantName', 'salesOrder',
+          'salesOrderDate', 'deliveryDate', 'totalSales', 'totalInvoice', 'supplier',
+          'sheetRowIndex', 'source', 'createdByUid', 'createdAt', 'updatedAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        isReqString(data.invoiceNo, 1, 80) &&
+        isReqString(data.customerName, 1, 160) &&
+        isOptString(data.customerPhone, 40) &&
+        isOptString(data.address, 300) &&
+        isOptString(data.area, 80) &&
+        data.amountDue is number && data.amountDue >= 0 && data.amountDue <= 100000000000 &&
+        data.amountPaid is number && data.amountPaid >= 0 && data.amountPaid <= 100000000000 &&
+        isOptString(data.dueDate, 20) &&
+        data.status in ['pending', 'promised', 'partial', 'paid', 'failed'] &&
+        isOptString(data.assignedToEmail, 160) &&
+        isOptString(data.assignedToName, 120) &&
+        isOptString(data.assignedToUid, 128) &&
+        isOptString(data.reminderDate, 20) &&
+        isOptString(data.reminderTime, 10) &&
+        isOptString(data.reminderNote, 500) &&
+        isOptString(data.lastVisitNote, 500) &&
+        isOptString(data.lastVisitAt, 40) &&
+        (!('rowNumber' in data) || isOptString(data.rowNumber, 40)) &&
+        (!('salesName' in data) || isOptString(data.salesName, 120)) &&
+        (!('merchantName' in data) || isOptString(data.merchantName, 160)) &&
+        (!('salesOrder' in data) || isOptString(data.salesOrder, 80)) &&
+        (!('salesOrderDate' in data) || isOptString(data.salesOrderDate, 20)) &&
+        (!('deliveryDate' in data) || isOptString(data.deliveryDate, 20)) &&
+        (!('totalSales' in data) || (data.totalSales is number && data.totalSales >= 0 && data.totalSales <= 100000000000)) &&
+        (!('totalInvoice' in data) || (data.totalInvoice is number && data.totalInvoice >= 0 && data.totalInvoice <= 100000000000)) &&
+        (!('supplier' in data) || isOptString(data.supplier, 160)) &&
+        data.sheetRowIndex is number && data.sheetRowIndex >= 0 && data.sheetRowIndex <= 1000000 &&
+        data.source in ['sheet', 'upload', 'manual'] &&
+        isValidId(data.createdByUid) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVisitLog(data, workspaceId) {
+      return data.keys().hasAll([
+          'workspaceId', 'billId', 'invoiceNo', 'customerName',
+          'collectorUid', 'collectorEmail', 'collectorName',
+          'outcome', 'amountCollected', 'promisedDate', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'workspaceId', 'billId', 'invoiceNo', 'customerName',
+          'collectorUid', 'collectorEmail', 'collectorName',
+          'outcome', 'visitMethod', 'amountCollected', 'promisedDate', 'note',
+          'photoDataUrl', 'photoCapturedAt', 'photoLocation', 'photoAddress',
+          'createdAt'
+        ]) &&
+        data.workspaceId == workspaceId &&
+        isValidId(data.billId) &&
+        isReqString(data.invoiceNo, 1, 80) &&
+        isReqString(data.customerName, 1, 160) &&
+        isValidId(data.collectorUid) &&
+        isReqString(data.collectorEmail, 3, 160) &&
+        isReqString(data.collectorName, 1, 120) &&
+        data.outcome in ['paid', 'partial', 'promised', 'not_home', 'refused', 'rescheduled', 'note'] &&
+        (!('visitMethod' in data) || data.visitMethod in ['direct_visit', 'remote_whatsapp', 'remote_phone']) &&
+        data.amountCollected is number && data.amountCollected >= 0 && data.amountCollected <= 100000000000 &&
+        isOptString(data.promisedDate, 20) &&
+        isOptString(data.note, 600) &&
+        (!('photoDataUrl' in data) || (
+          data.photoDataUrl is string &&
+          data.photoDataUrl.size() <= 450000 &&
+          (data.photoDataUrl == '' || data.photoDataUrl.matches('data:image/jpeg;base64,.*'))
+        )) &&
+        (!('photoCapturedAt' in data) || isOptString(data.photoCapturedAt, 64)) &&
+        (!('photoLocation' in data) || isOptString(data.photoLocation, 120)) &&
+        (!('photoAddress' in data) || isOptString(data.photoAddress, 300)) &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 1. Private User Profile (PII Isolation)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(userId) &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().email == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isVerified() &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'activeWorkspaceId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // 2. Top-level Invitations
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId) &&
+        isVerified() &&
+        (existing().email == request.auth.token.email ||
+         existing().invitedByUid == request.auth.uid ||
+         isWorkspaceSupervisor(existing().workspaceId) ||
+         isAdmin());
+      allow list: if isVerified() &&
+        (resource.data.email == request.auth.token.email ||
+         resource.data.invitedByUid == request.auth.uid ||
+         isAdmin());
+      allow create: if isValidId(inviteId) &&
+        isVerified() &&
+        isValidInvitation(incoming()) &&
+        incoming().invitedByUid == request.auth.uid &&
+        incoming().invitedByEmail == request.auth.token.email &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        isWorkspaceSupervisor(incoming().workspaceId);
+      allow update: if isValidId(inviteId) &&
+        isVerified() &&
+        isValidInvitation(incoming()) &&
+        incoming().workspaceId == existing().workspaceId &&
+        incoming().workspaceName == existing().workspaceName &&
+        incoming().email == existing().email &&
+        incoming().invitedByUid == existing().invitedByUid &&
+        incoming().invitedByEmail == existing().invitedByEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (existing().status == 'pending' &&
+           existing().email == request.auth.token.email &&
+           incoming().status == 'accepted' &&
+           incoming().role == existing().role &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']) &&
+           existsAfter(/databases/$(database)/documents/workspaces/$(existing().workspaceId)/members/$(request.auth.uid))) ||
+          (isWorkspaceSupervisor(existing().workspaceId) &&
+           existing().status == 'pending' &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'area', 'phone', 'status', 'updatedAt'])) ||
+          isAdmin()
+        );
+      allow delete: if isValidId(inviteId) &&
+        isVerified() &&
+        (isWorkspaceSupervisor(existing().workspaceId) || isAdmin());
+    }
+
+    // 3. Workspaces
+    match /workspaces/{workspaceId} {
+      allow get: if isValidId(workspaceId) &&
+        isSignedIn() &&
+        (existing().ownerId == request.auth.uid || isWorkspaceMember(workspaceId) || isAdmin());
+      allow list: if isSignedIn() &&
+        (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isValidId(workspaceId) &&
+        isVerified() &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().ownerEmail == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(workspaceId) &&
+        isVerified() &&
+        isValidWorkspace(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (isWorkspaceSupervisor(workspaceId) || isAdmin()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'spreadsheetId', 'spreadsheetTitle', 'sheetName',
+          'spreadsheetUrl', 'lastSyncedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(workspaceId) &&
+        isVerified() &&
+        (isWorkspaceOwner(workspaceId) || isAdmin());
+
+      // 3a. Workspace Members
+      match /members/{memberId} {
+        allow get: if isValidId(workspaceId) && isValidId(memberId) &&
+          isSignedIn() &&
+          (isOwner(memberId) || isWorkspaceSupervisor(workspaceId) || isAdmin());
+        allow list: if isSignedIn() &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           resource.data.uid == request.auth.uid ||
+           isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(memberId) &&
+          isVerified() &&
+          isValidMember(incoming(), memberId) &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (
+            (isOwner(memberId) &&
+             incoming().role == 'atasan' &&
+             incoming().email == request.auth.token.email &&
+             incoming().addedByUid == request.auth.uid &&
+             isWorkspaceOwner(workspaceId)) ||
+            (isOwner(memberId) &&
+             incoming().email == request.auth.token.email &&
+             incoming().active == true &&
+             hasValidPendingInvite(workspaceId, incoming().inviteId, incoming().role)) ||
+            (isWorkspaceSupervisor(workspaceId) &&
+             incoming().addedByUid == request.auth.uid) ||
+            isAdmin()
+          );
+        allow update: if isValidId(workspaceId) && isValidId(memberId) &&
+          isVerified() &&
+          isValidMember(incoming(), memberId) &&
+          incoming().uid == existing().uid &&
+          incoming().email == existing().email &&
+          incoming().addedByUid == existing().addedByUid &&
+          incoming().inviteId == existing().inviteId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            (isWorkspaceSupervisor(workspaceId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'role', 'area', 'phone', 'active', 'updatedAt'])) ||
+            (isOwner(memberId) &&
+             incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt'])) ||
+            isAdmin()
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(memberId) &&
+          isVerified() &&
+          (isWorkspaceSupervisor(workspaceId) || isAdmin()) &&
+          existing().uid != workspaceDoc(workspaceId).data.ownerId;
+      }
+
+      // 3b. Billing Items (Collection List & Reminders)
+      match /bills/{billId} {
+        allow get: if isValidId(workspaceId) && isValidId(billId) &&
+          isSignedIn() &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           (isWorkspaceMember(workspaceId) &&
+            (existing().assignedToUid == request.auth.uid ||
+             (isVerified() && existing().assignedToEmail == request.auth.token.email))) ||
+           isAdmin());
+        allow list: if isSignedIn() &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           (isWorkspaceMember(workspaceId) &&
+            (resource.data.assignedToUid == request.auth.uid ||
+             (isVerified() && resource.data.assignedToEmail == request.auth.token.email))) ||
+           isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(billId) &&
+          isVerified() &&
+          isValidBill(incoming(), workspaceId) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isWorkspaceSupervisor(workspaceId) || isAdmin());
+        allow update: if isValidId(workspaceId) && isValidId(billId) &&
+          isVerified() &&
+          isValidBill(incoming(), workspaceId) &&
+          incoming().workspaceId == existing().workspaceId &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            // Tier 1: Supervisor / Admin can edit all mutable bill fields
+            ((isWorkspaceSupervisor(workspaceId) || isAdmin()) &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'invoiceNo', 'customerName', 'customerPhone', 'address', 'area',
+               'amountDue', 'amountPaid', 'dueDate', 'status',
+               'assignedToEmail', 'assignedToName', 'assignedToUid',
+               'reminderDate', 'reminderTime', 'reminderNote',
+               'lastVisitNote', 'lastVisitAt',
+               'rowNumber', 'salesName', 'merchantName', 'salesOrder',
+               'salesOrderDate', 'deliveryDate', 'totalSales', 'totalInvoice', 'supplier',
+               'sheetRowIndex', 'source', 'updatedAt'
+             ])) ||
+            // Tier 2: Assigned Collector can log progress only while bill is not terminally paid
+            (isWorkspaceMember(workspaceId) &&
+             existing().status != 'paid' &&
+             (existing().assignedToUid == request.auth.uid ||
+              existing().assignedToEmail == request.auth.token.email) &&
+             incoming().diff(existing()).affectedKeys().hasOnly([
+               'status', 'amountPaid', 'reminderDate', 'reminderTime',
+               'reminderNote', 'lastVisitNote', 'lastVisitAt', 'updatedAt'
+             ]))
+          );
+        allow delete: if isValidId(workspaceId) && isValidId(billId) &&
+          isVerified() &&
+          (isWorkspaceSupervisor(workspaceId) || isAdmin());
+      }
+
+      // 3c. Immutable Field Visit & Follow-up Audit Logs
+      match /visits/{visitId} {
+        allow get: if isValidId(workspaceId) && isValidId(visitId) &&
+          isSignedIn() &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           existing().collectorUid == request.auth.uid ||
+           isAdmin());
+        allow list: if isSignedIn() &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           resource.data.collectorUid == request.auth.uid ||
+           isAdmin());
+        allow create: if isValidId(workspaceId) && isValidId(visitId) &&
+          isVerified() &&
+          isValidVisitLog(incoming(), workspaceId) &&
+          incoming().collectorUid == request.auth.uid &&
+          incoming().collectorEmail == request.auth.token.email &&
+          incoming().createdAt == request.time &&
+          exists(/databases/$(database)/documents/workspaces/$(workspaceId)/bills/$(incoming().billId)) &&
+          (isWorkspaceSupervisor(workspaceId) ||
+           (isWorkspaceMember(workspaceId) &&
+            (get(/databases/$(database)/documents/workspaces/$(workspaceId)/bills/$(incoming().billId)).data.assignedToUid == request.auth.uid ||
+             get(/databases/$(database)/documents/workspaces/$(workspaceId)/bills/$(incoming().billId)).data.assignedToEmail == request.auth.token.email)));
+        allow update, delete: if false;
+      }
+    }
+  }
+}

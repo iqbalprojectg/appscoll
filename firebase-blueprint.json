@@ -1,0 +1,239 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user account profile storing active workspace preference and display metadata.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "activeWorkspaceId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "activeWorkspaceId", "createdAt", "updatedAt"]
+    },
+    "Workspace": {
+      "title": "Workspace",
+      "description": "A Collection team workspace linked to a Google Sheets spreadsheet database.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "spreadsheetId": { "type": "string", "maxLength": 160 },
+        "spreadsheetTitle": { "type": "string", "maxLength": 200 },
+        "sheetName": { "type": "string", "maxLength": 120 },
+        "spreadsheetUrl": { "type": "string", "maxLength": 400 },
+        "lastSyncedAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name",
+        "ownerId",
+        "ownerEmail",
+        "spreadsheetId",
+        "spreadsheetTitle",
+        "sheetName",
+        "spreadsheetUrl",
+        "lastSyncedAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "An authorized member of a workspace with either supervisor (atasan) or field collector (collection) role.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["atasan", "collection"] },
+        "area": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "addedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "role",
+        "area",
+        "phone",
+        "inviteId",
+        "active",
+        "addedByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Pending or accepted email invitation created by a supervisor for a collector or co-supervisor.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "workspaceName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["atasan", "collection"] },
+        "area": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "invitedByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invitedByEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "workspaceName",
+        "email",
+        "displayName",
+        "role",
+        "area",
+        "phone",
+        "status",
+        "invitedByUid",
+        "invitedByEmail",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Bill": {
+      "title": "Bill",
+      "description": "A field collection billing item synchronized with Google Sheets or uploaded spreadsheet.",
+      "type": "object",
+      "properties": {
+        "rowNumber": { "type": "string", "maxLength": 40 },
+        "salesName": { "type": "string", "maxLength": 120 },
+        "merchantName": { "type": "string", "maxLength": 160 },
+        "salesOrder": { "type": "string", "maxLength": 80 },
+        "salesOrderDate": { "type": "string", "maxLength": 20 },
+        "deliveryDate": { "type": "string", "maxLength": 20 },
+        "totalSales": { "type": "number" },
+        "totalInvoice": { "type": "number" },
+        "supplier": { "type": "string", "maxLength": 160 },
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "area": { "type": "string", "maxLength": 80 },
+        "amountDue": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "dueDate": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["pending", "promised", "partial", "paid", "failed"] },
+        "assignedToEmail": { "type": "string", "maxLength": 160 },
+        "assignedToName": { "type": "string", "maxLength": 120 },
+        "assignedToUid": { "type": "string", "maxLength": 128 },
+        "reminderDate": { "type": "string", "maxLength": 20 },
+        "reminderTime": { "type": "string", "maxLength": 10 },
+        "reminderNote": { "type": "string", "maxLength": 500 },
+        "lastVisitNote": { "type": "string", "maxLength": 500 },
+        "lastVisitAt": { "type": "string", "maxLength": 40 },
+        "sheetRowIndex": { "type": "number" },
+        "source": { "type": "string", "enum": ["sheet", "upload", "manual"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "invoiceNo",
+        "customerName",
+        "customerPhone",
+        "address",
+        "area",
+        "amountDue",
+        "amountPaid",
+        "dueDate",
+        "status",
+        "assignedToEmail",
+        "assignedToName",
+        "assignedToUid",
+        "reminderDate",
+        "reminderTime",
+        "reminderNote",
+        "lastVisitNote",
+        "lastVisitAt",
+        "sheetRowIndex",
+        "source",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "VisitLog": {
+      "title": "VisitLog",
+      "description": "Immutable audit log of a field collection visit or follow-up reminder update.",
+      "type": "object",
+      "properties": {
+        "workspaceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "billId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "invoiceNo": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "collectorUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "collectorEmail": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "collectorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "outcome": { "type": "string", "enum": ["paid", "partial", "promised", "not_home", "refused", "rescheduled", "note"] },
+        "visitMethod": { "type": "string", "enum": ["direct_visit", "remote_whatsapp", "remote_phone"] },
+        "amountCollected": { "type": "number" },
+        "promisedDate": { "type": "string", "maxLength": 20 },
+        "note": { "type": "string", "maxLength": 600 },
+        "photoDataUrl": { "type": "string", "maxLength": 450000 },
+        "photoCapturedAt": { "type": "string", "maxLength": 64 },
+        "photoLocation": { "type": "string", "maxLength": 120 },
+        "photoAddress": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "workspaceId",
+        "billId",
+        "invoiceNo",
+        "customerName",
+        "collectorUid",
+        "collectorEmail",
+        "collectorName",
+        "outcome",
+        "amountCollected",
+        "promisedDate",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private profile for each authenticated user."
+    },
+    "/workspaces/{workspaceId}": {
+      "schema": { "$ref": "#/entities/Workspace" },
+      "description": "Workspace configuration and linked Google Spreadsheet metadata."
+    },
+    "/workspaces/{workspaceId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Authorized team members (atasan and collection agents) keyed by Firebase UID."
+    },
+    "/workspaces/{workspaceId}/bills/{billId}": {
+      "schema": { "$ref": "#/entities/Bill" },
+      "description": "Billing receivable items synced from spreadsheet or entered manually."
+    },
+    "/workspaces/{workspaceId}/visits/{visitId}": {
+      "schema": { "$ref": "#/entities/VisitLog" },
+      "description": "Immutable audit log entries for field visits and collection updates."
+    },
+    "/invitations/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invitation" },
+      "description": "Pending, accepted, or revoked invitations for team accounts."
+    }
+  }
+}
